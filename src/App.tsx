@@ -8,7 +8,8 @@ import {
   Float,
   Stars,
   Sparkles,
-  useTexture
+  useTexture,
+  MeshReflectorMaterial
 } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
@@ -16,12 +17,11 @@ import { MathUtils } from 'three';
 import * as random from 'maath/random';
 import { GestureRecognizer, FilesetResolver, DrawingUtils } from "@mediapipe/tasks-vision";
 
-// --- 动态生成照片列表 (top.jpg + 1.jpg 到 31.jpg) ---
-const TOTAL_NUMBERED_PHOTOS = 31;
-// 修改：将 top.jpg 加入到数组开头
+// --- 照片列表（3 张，相框按顺序循环使用）---
 const bodyPhotoPaths = [
-  '/photos/top.jpg',
-  ...Array.from({ length: TOTAL_NUMBERED_PHOTOS }, (_, i) => `/photos/${i + 1}.jpg`)
+  '/photos/1.jpg',
+  '/photos/2.jpg',
+  '/photos/3.jpg'
 ];
 
 // --- 视觉配置 ---
@@ -34,7 +34,7 @@ const CONFIG = {
     green: '#2E7D32',
     white: '#FFFFFF',   // 纯白色
     warmLight: '#FFD54F',
-    lights: ['#FF0000', '#00FF00', '#0000FF', '#FFFF00'], // 彩灯
+    lights: ['#FFD700', '#FF5C8A', '#4FC3F7', '#B39DDB', '#FF8A65', '#FFFFFF'], // 柔和梦幻彩灯
     // 拍立得边框颜色池 (复古柔和色系)
     borders: ['#FFFAF0', '#F0E68C', '#E6E6FA', '#FFB6C1', '#98FB98', '#87CEFA', '#FFDAB9'],
     // 圣诞元素颜色
@@ -47,7 +47,7 @@ const CONFIG = {
     elements: 200,    // 圣诞元素数量
     lights: 400       // 彩灯数量
   },
-  tree: { height: 22, radius: 9 }, // 树体尺寸
+  tree: { height: 28, radius: 11 }, // 树体尺寸（加大版）
   photos: {
     // top 属性不再需要，因为已经移入 body
     body: bodyPhotoPaths
@@ -58,22 +58,24 @@ const CONFIG = {
 const FoliageMaterial = shaderMaterial(
   { uTime: 0, uColor: new THREE.Color(CONFIG.colors.emerald), uProgress: 0 },
   `uniform float uTime; uniform float uProgress; attribute vec3 aTargetPos; attribute float aRandom;
-  varying vec2 vUv; varying float vMix;
+  varying float vMix; varying float vHeight; varying float vRandom;
   float cubicInOut(float t) { return t < 0.5 ? 4.0 * t * t * t : 0.5 * pow(2.0 * t - 2.0, 3.0) + 1.0; }
   void main() {
-    vUv = uv;
     vec3 noise = vec3(sin(uTime * 1.5 + position.x), cos(uTime + position.y), sin(uTime * 1.5 + position.z)) * 0.15;
     float t = cubicInOut(uProgress);
     vec3 finalPos = mix(position, aTargetPos + noise, t);
     vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
-    gl_PointSize = (60.0 * (1.0 + aRandom)) / -mvPosition.z;
+    gl_PointSize = (42.0 * (1.0 + aRandom)) / -mvPosition.z;
     gl_Position = projectionMatrix * mvPosition;
     vMix = t;
+    vHeight = clamp((aTargetPos.y + 14.0) / 28.0, 0.0, 1.0);
+    vRandom = aRandom;
   }`,
-  `uniform vec3 uColor; varying float vMix;
+  `uniform vec3 uColor; varying float vMix; varying float vHeight; varying float vRandom;
   void main() {
     float r = distance(gl_PointCoord, vec2(0.5)); if (r > 0.5) discard;
-    vec3 finalColor = mix(uColor * 0.3, uColor * 1.2, vMix);
+    vec3 finalColor = mix(uColor * 0.35, uColor * (1.1 + vHeight * 0.9), vMix);
+    finalColor += vec3(1.0, 0.84, 0.0) * step(0.985, vRandom) * 0.6 * vMix;
     gl_FragColor = vec4(finalColor, 1.0);
   }`
 );
@@ -137,12 +139,12 @@ const PhotoOrnaments = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
       const chaosPos = new THREE.Vector3((Math.random()-0.5)*70, (Math.random()-0.5)*70, (Math.random()-0.5)*70);
       const h = CONFIG.tree.height; const y = (Math.random() * h) - (h / 2);
       const rBase = CONFIG.tree.radius;
-      const currentRadius = (rBase * (1 - (y + (h/2)) / h)) + 0.5;
+      const currentRadius = (rBase * (1 - (y + (h/2)) / h)) + 1.8; // 明显凸出树叶表面，避免被遮挡
       const theta = Math.random() * Math.PI * 2;
       const targetPos = new THREE.Vector3(currentRadius * Math.cos(theta), y, currentRadius * Math.sin(theta));
 
       const isBig = Math.random() < 0.2;
-      const baseScale = isBig ? 2.2 : 0.8 + Math.random() * 0.6;
+      const baseScale = isBig ? 2.6 : 1.1 + Math.random() * 0.6;
       const weight = 0.8 + Math.random() * 1.2;
       const borderColor = CONFIG.colors.borders[Math.floor(Math.random() * CONFIG.colors.borders.length)];
 
@@ -248,7 +250,7 @@ const ChristmasElements = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
       const h = CONFIG.tree.height;
       const y = (Math.random() * h) - (h / 2);
       const rBase = CONFIG.tree.radius;
-      const currentRadius = (rBase * (1 - (y + (h/2)) / h)) * 0.95;
+      const currentRadius = (rBase * (1 - (y + (h/2)) / h)) * 0.75; // 收进树叶内侧，不与照片抢视线
       const theta = Math.random() * Math.PI * 2;
 
       const targetPos = new THREE.Vector3(currentRadius * Math.cos(theta), y, currentRadius * Math.sin(theta));
@@ -288,17 +290,22 @@ const ChristmasElements = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   );
 };
 
-// --- Component: Fairy Lights ---
+// --- Component: Fairy Lights (螺旋灯带) ---
 const FairyLights = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
   const count = CONFIG.counts.lights;
   const groupRef = useRef<THREE.Group>(null);
   const geometry = useMemo(() => new THREE.SphereGeometry(0.8, 8, 8), []);
 
   const data = useMemo(() => {
-    return new Array(count).fill(0).map(() => {
+    const STRANDS = 6; // 6 条螺旋灯带
+    return new Array(count).fill(0).map((_, i) => {
       const chaosPos = new THREE.Vector3((Math.random()-0.5)*60, (Math.random()-0.5)*60, (Math.random()-0.5)*60);
-      const h = CONFIG.tree.height; const y = (Math.random() * h) - (h / 2); const rBase = CONFIG.tree.radius;
-      const currentRadius = (rBase * (1 - (y + (h/2)) / h)) + 0.3; const theta = Math.random() * Math.PI * 2;
+      const strand = i % STRANDS;
+      const t = Math.floor(i / STRANDS) / (count / STRANDS); // 0..1 沿树高
+      const h = CONFIG.tree.height;
+      const y = (t - 0.5) * h;
+      const rBase = CONFIG.tree.radius;
+      const currentRadius = (rBase * (1 - (y + (h/2)) / h)) + 0.1; const theta = t * Math.PI * 6 + (strand / STRANDS) * Math.PI * 2; // 3 圈螺旋
       const targetPos = new THREE.Vector3(currentRadius * Math.cos(theta), y, currentRadius * Math.sin(theta));
       const color = CONFIG.colors.lights[Math.floor(Math.random() * CONFIG.colors.lights.length)];
       const speed = 2 + Math.random() * 3;
@@ -326,6 +333,92 @@ const FairyLights = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
       {data.map((obj, i) => ( <mesh key={i} scale={[0.15, 0.15, 0.15]} geometry={geometry}>
           <meshStandardMaterial color={obj.color} emissive={obj.color} emissiveIntensity={0} toneMapped={false} />
         </mesh> ))}
+    </group>
+  );
+};
+
+// --- Component: 雪花飘落 ---
+const Snowfall = () => {
+  const count = 1200;
+  const ref = useRef<THREE.Points>(null);
+  const { positions, speeds } = useMemo(() => {
+    const positions = new Float32Array(count * 3);
+    const speeds = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      positions[i*3] = (Math.random() - 0.5) * 120;
+      positions[i*3+1] = Math.random() * 65 - 18;
+      positions[i*3+2] = (Math.random() - 0.5) * 120;
+      speeds[i] = 0.6 + Math.random() * 1.4;
+    }
+    return { positions, speeds };
+  }, []);
+
+  useFrame((rootState) => {
+    if (!ref.current) return;
+    const t = rootState.clock.elapsedTime;
+    const arr = (ref.current.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    for (let i = 0; i < count; i++) {
+      arr[i*3+1] -= speeds[i] * 0.016;
+      arr[i*3] += Math.sin(t * 0.5 + i) * 0.003;
+      if (arr[i*3+1] < -18) arr[i*3+1] = 47;
+    }
+    ref.current.geometry.attributes.position.needsUpdate = true;
+  });
+
+  return (
+    <points ref={ref}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial size={0.3} color="#FFFFFF" transparent opacity={0.75} sizeAttenuation depthWrite={false} />
+    </points>
+  );
+};
+
+// --- Component: 树底礼物堆 ---
+const Gifts = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  const gifts = useMemo(() => {
+    const palette = ['#B71C1C', '#C62828', '#8E24AA', '#1565C0', '#2E7D32', '#C79100'];
+    return Array.from({ length: 16 }, (_, i) => {
+      const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.5;
+      const r = 4.5 + Math.random() * 5.5;
+      const s = 0.9 + Math.random() * 1.1;
+      return {
+        x: Math.cos(angle) * r, z: Math.sin(angle) * r,
+        y: -11.5 + 0.45 * s, s,
+        color: palette[i % palette.length],
+        ry: Math.random() * Math.PI
+      };
+    });
+  }, []);
+
+  useFrame((_, delta) => {
+    if (!groupRef.current) return;
+    const t = state === 'FORMED' ? 1 : 0;
+    groupRef.current.scale.lerp(new THREE.Vector3(t, t, t), delta * 2.5);
+    groupRef.current.visible = groupRef.current.scale.x > 0.01;
+  });
+
+  return (
+    <group ref={groupRef}>
+      {gifts.map((g, i) => (
+        <group key={i} position={[g.x, g.y, g.z]} rotation={[0, g.ry, 0]} scale={g.s}>
+          <mesh>
+            <boxGeometry args={[1.2, 0.9, 1.2]} />
+            <meshStandardMaterial color={g.color} roughness={0.4} metalness={0.1} />
+          </mesh>
+          {/* 金丝带 */}
+          <mesh position={[0, 0.12, 0]}>
+            <boxGeometry args={[1.26, 0.2, 1.26]} />
+            <meshStandardMaterial color="#FFD700" roughness={0.3} metalness={0.6} emissive="#FFD700" emissiveIntensity={0.15} />
+          </mesh>
+          <mesh position={[0, 0.5, 0]}>
+            <boxGeometry args={[1.3, 0.1, 1.3]} />
+            <meshStandardMaterial color="#FFD700" roughness={0.3} metalness={0.6} emissive="#FFD700" emissiveIntensity={0.15} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 };
@@ -374,6 +467,9 @@ const TopStar = ({ state }: { state: 'CHAOS' | 'FORMED' }) => {
     <group ref={groupRef} position={[0, CONFIG.tree.height / 2 + 1.8, 0]}>
       <Float speed={2} rotationIntensity={0.2} floatIntensity={0.2}>
         <mesh geometry={starGeometry} material={goldMaterial} />
+        {/* 星星光晕 */}
+        <pointLight color={CONFIG.colors.gold} intensity={150} distance={70} decay={2} />
+        <Sparkles count={60} scale={6} size={6} speed={0.6} opacity={0.7} color={CONFIG.colors.gold} />
       </Float>
     </group>
   );
@@ -394,8 +490,9 @@ const Experience = ({ sceneState, rotationSpeed }: { sceneState: 'CHAOS' | 'FORM
       <PerspectiveCamera makeDefault position={[0, 8, 60]} fov={45} />
       <OrbitControls ref={controlsRef} enablePan={false} enableZoom={true} minDistance={30} maxDistance={120} autoRotate={rotationSpeed === 0 && sceneState === 'FORMED'} autoRotateSpeed={0.3} maxPolarAngle={Math.PI / 1.7} />
 
-      <color attach="background" args={['#000300']} />
-      <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade speed={1} />
+      <color attach="background" args={['#010a06']} />
+      <fog attach="fog" args={['#010a06', 85, 200]} />
+      <Stars radius={100} depth={50} count={9000} factor={5} saturation={0} fade speed={0.6} />
       <Environment preset="night" background={false} />
 
       <ambientLight intensity={0.4} color="#003311" />
@@ -403,19 +500,47 @@ const Experience = ({ sceneState, rotationSpeed }: { sceneState: 'CHAOS' | 'FORM
       <pointLight position={[-30, 10, -30]} intensity={50} color={CONFIG.colors.gold} />
       <pointLight position={[0, -20, 10]} intensity={30} color="#ffffff" />
 
+      {/* 雪地倒影 */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -11.55, 0]}>
+        <circleGeometry args={[70, 64]} />
+        <MeshReflectorMaterial
+          blur={[300, 60]}
+          resolution={1024}
+          mixBlur={1}
+          mixStrength={10}
+          roughness={0.85}
+          depthScale={1.2}
+          minDepthThreshold={0.4}
+          maxDepthThreshold={1.4}
+          color="#0a1610"
+          metalness={0.55}
+          mirror={0.35}
+        />
+      </mesh>
+
       <group position={[0, -6, 0]}>
+        {/* 树干 */}
+        <mesh position={[0, -10.4, 0]}>
+          <cylinderGeometry args={[0.9, 1.4, 2.6, 12]} />
+          <meshStandardMaterial color="#3E2617" roughness={0.95} metalness={0} />
+        </mesh>
+
         <Foliage state={sceneState} />
         <Suspense fallback={null}>
            <PhotoOrnaments state={sceneState} />
            <ChristmasElements state={sceneState} />
            <FairyLights state={sceneState} />
            <TopStar state={sceneState} />
+           <Gifts state={sceneState} />
         </Suspense>
         <Sparkles count={600} scale={50} size={8} speed={0.4} opacity={0.4} color={CONFIG.colors.silver} />
+        <Sparkles count={150} scale={[16, 24, 16]} position={[0, 2, 0]} size={10} speed={0.3} opacity={0.6} color={CONFIG.colors.gold} />
       </group>
 
+      <Snowfall />
+
       <EffectComposer>
-        <Bloom luminanceThreshold={0.8} luminanceSmoothing={0.1} intensity={1.5} radius={0.5} mipmapBlur />
+        <Bloom luminanceThreshold={0.7} luminanceSmoothing={0.15} intensity={2.0} radius={0.6} mipmapBlur />
         <Vignette eskil={false} offset={0.1} darkness={1.2} />
       </EffectComposer>
     </>
@@ -433,7 +558,7 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
     let requestRef: number;
 
     const setup = async () => {
-      onStatus("DOWNLOADING AI...");
+      onStatus("正在下载 AI 模型...");
       try {
         const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm");
         gestureRecognizer = await GestureRecognizer.createFromOptions(vision, {
@@ -444,20 +569,20 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
           runningMode: "VIDEO",
           numHands: 1
         });
-        onStatus("REQUESTING CAMERA...");
+        onStatus("正在请求摄像头权限...");
         if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
           const stream = await navigator.mediaDevices.getUserMedia({ video: true });
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
             videoRef.current.play();
-            onStatus("AI READY: SHOW HAND");
+            onStatus("✋ 张开手掌：散开照片　✊ 握拳：组装圣诞树　↔ 左右挥手：旋转圣诞树");
             predictWebcam();
           }
         } else {
-            onStatus("ERROR: CAMERA PERMISSION DENIED");
+            onStatus("错误：摄像头权限被拒绝");
         }
       } catch (err: any) {
-        onStatus(`ERROR: ${err.message || 'MODEL FAILED'}`);
+        onStatus(`错误：${err.message || '模型加载失败'}`);
       }
     };
 
@@ -480,13 +605,13 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
               const name = results.gestures[0][0].categoryName; const score = results.gestures[0][0].score;
               if (score > 0.4) {
                  if (name === "Open_Palm") onGesture("CHAOS"); if (name === "Closed_Fist") onGesture("FORMED");
-                 if (debugMode) onStatus(`DETECTED: ${name}`);
+                 if (debugMode) onStatus(`识别到手势：${name}`);
               }
               if (results.landmarks.length > 0) {
                 const speed = (0.5 - results.landmarks[0][0].x) * 0.15;
                 onMove(Math.abs(speed) > 0.01 ? speed : 0);
               }
-            } else { onMove(0); if (debugMode) onStatus("AI READY: NO HAND"); }
+            } else { onMove(0); if (debugMode) onStatus("AI 就绪：未检测到手"); }
         }
         requestRef = requestAnimationFrame(predictWebcam);
       }
@@ -507,8 +632,8 @@ const GestureController = ({ onGesture, onMove, onStatus, debugMode }: any) => {
 export default function GrandTreeApp() {
   const [sceneState, setSceneState] = useState<'CHAOS' | 'FORMED'>('CHAOS');
   const [rotationSpeed, setRotationSpeed] = useState(0);
-  const [aiStatus, setAiStatus] = useState("INITIALIZING...");
-  const [debugMode, setDebugMode] = useState(false);
+  const [aiStatus, setAiStatus] = useState("初始化中...");
+  const [debugMode] = useState(false); // 调试按钮已移除，保留状态供手势调试使用
 
   return (
     <div style={{ width: '100vw', height: '100vh', backgroundColor: '#000', position: 'relative', overflow: 'hidden' }}>
@@ -519,34 +644,38 @@ export default function GrandTreeApp() {
       </div>
       <GestureController onGesture={setSceneState} onMove={setRotationSpeed} onStatus={setAiStatus} debugMode={debugMode} />
 
-      {/* UI - Stats */}
-      <div style={{ position: 'absolute', bottom: '30px', left: '40px', color: '#888', zIndex: 10, fontFamily: 'sans-serif', userSelect: 'none' }}>
-        <div style={{ marginBottom: '15px' }}>
-          <p style={{ fontSize: '10px', letterSpacing: '2px', textTransform: 'uppercase', marginBottom: '4px' }}>Memories</p>
-          <p style={{ fontSize: '24px', color: '#FFD700', fontWeight: 'bold', margin: 0 }}>
-            {CONFIG.counts.ornaments.toLocaleString()} <span style={{ fontSize: '10px', color: '#555', fontWeight: 'normal' }}>POLAROIDS</span>
-          </p>
+      {/* UI - 专属标题 */}
+      <div style={{ position: 'absolute', bottom: '34px', left: '40px', zIndex: 10, userSelect: 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+          <span style={{ display: 'inline-block', width: '40px', height: '1px', background: 'linear-gradient(to right, transparent, #FFD700)' }} />
+          <span style={{ fontSize: '10px', letterSpacing: '6px', color: 'rgba(255, 215, 0, 0.7)', fontFamily: 'serif' }}>✦ 专属定制 ✦</span>
         </div>
-        <div>
-          <p style={{ fontSize: '10px', letterSpacing: '2px', textTransform: 'uppercase', marginBottom: '4px' }}>Foliage</p>
-          <p style={{ fontSize: '24px', color: '#004225', fontWeight: 'bold', margin: 0 }}>
-            {(CONFIG.counts.foliage / 1000).toFixed(0)}K <span style={{ fontSize: '10px', color: '#555', fontWeight: 'normal' }}>EMERALD NEEDLES</span>
-          </p>
-        </div>
-      </div>
-
-      {/* UI - Buttons */}
-      <div style={{ position: 'absolute', bottom: '30px', right: '40px', zIndex: 10, display: 'flex', gap: '10px' }}>
-        <button onClick={() => setDebugMode(!debugMode)} style={{ padding: '12px 15px', backgroundColor: debugMode ? '#FFD700' : 'rgba(0,0,0,0.5)', border: '1px solid #FFD700', color: debugMode ? '#000' : '#FFD700', fontFamily: 'sans-serif', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer', backdropFilter: 'blur(4px)' }}>
-           {debugMode ? 'HIDE DEBUG' : '🛠 DEBUG'}
-        </button>
-        <button onClick={() => setSceneState(s => s === 'CHAOS' ? 'FORMED' : 'CHAOS')} style={{ padding: '12px 30px', backgroundColor: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255, 215, 0, 0.5)', color: '#FFD700', fontFamily: 'serif', fontSize: '14px', fontWeight: 'bold', letterSpacing: '3px', textTransform: 'uppercase', cursor: 'pointer', backdropFilter: 'blur(4px)' }}>
-           {sceneState === 'CHAOS' ? 'Assemble Tree' : 'Disperse'}
-        </button>
+        <p style={{
+          margin: 0,
+          fontSize: '26px',
+          fontWeight: 'bold',
+          fontFamily: '"STKaiti", "KaiTi", "STSong", serif',
+          letterSpacing: '4px',
+          background: 'linear-gradient(90deg, #FFD700 0%, #FFF3B0 25%, #FFD700 50%, #FFEC8B 75%, #FFD700 100%)',
+          backgroundSize: '200% auto',
+          WebkitBackgroundClip: 'text',
+          backgroundClip: 'text',
+          WebkitTextFillColor: 'transparent',
+          animation: 'goldShimmer 4s linear infinite',
+          filter: 'drop-shadow(0 0 12px rgba(255, 215, 0, 0.45))',
+        }}>
+          天下最美的刘玉菊专属圣诞树
+        </p>
+        <style>{`
+          @keyframes goldShimmer {
+            0% { background-position: 0% center; }
+            100% { background-position: 200% center; }
+          }
+        `}</style>
       </div>
 
       {/* UI - AI Status */}
-      <div style={{ position: 'absolute', top: '20px', left: '50%', transform: 'translateX(-50%)', color: aiStatus.includes('ERROR') ? '#FF0000' : 'rgba(255, 215, 0, 0.4)', fontSize: '10px', letterSpacing: '2px', zIndex: 10, background: 'rgba(0,0,0,0.5)', padding: '4px 8px', borderRadius: '4px' }}>
+      <div style={{ position: 'absolute', top: '20px', left: '50%', transform: 'translateX(-50%)', color: aiStatus.includes('错误') ? '#FF0000' : 'rgba(255, 215, 0, 0.75)', fontSize: '13px', letterSpacing: '1px', zIndex: 10, background: 'rgba(0,0,0,0.55)', padding: '8px 16px', borderRadius: '20px', border: '1px solid rgba(255, 215, 0, 0.25)', backdropFilter: 'blur(4px)', whiteSpace: 'nowrap' }}>
         {aiStatus}
       </div>
     </div>
