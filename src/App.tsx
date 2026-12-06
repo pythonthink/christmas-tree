@@ -18,10 +18,12 @@ import * as random from 'maath/random';
 import { GestureRecognizer, FilesetResolver, DrawingUtils } from "@mediapipe/tasks-vision";
 
 // --- 照片列表（3 张，相框按顺序循环使用）---
+// BASE_URL 适配 GitHub Pages 子路径部署（本地为 '/'，线上为 '/christmas-tree/'）
+const PHOTO_BASE = import.meta.env.BASE_URL || '/';
 const bodyPhotoPaths = [
-  '/photos/1.jpg',
-  '/photos/2.jpg',
-  '/photos/3.jpg'
+  `${PHOTO_BASE}photos/1.jpg`,
+  `${PHOTO_BASE}photos/2.jpg`,
+  `${PHOTO_BASE}photos/3.jpg`
 ];
 
 // --- 视觉配置 ---
